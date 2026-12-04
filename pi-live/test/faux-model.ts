@@ -31,6 +31,14 @@ export default function (pi: ExtensionAPI) {
 		apiKey: "x",
 		api: "pi-live-faux" as any,
 		streamSimple: core.streamSimple as any,
-		models: [{ id: "echo", name: "Echo", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 100000, maxTokens: 4096 }],
+		models: [false, true].map((reasoning) => ({
+			id: reasoning ? "echo-think" : "echo",
+			name: reasoning ? "Echo (thinking)" : "Echo",
+			reasoning,
+			input: ["text" as const],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 100000,
+			maxTokens: 4096,
+		})),
 	});
 }

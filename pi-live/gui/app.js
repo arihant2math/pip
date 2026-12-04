@@ -105,6 +105,58 @@
   };
   if (typeof markedCjkFriendly === 'function') markedOptions.tokenizer.emStrong = markedCjkFriendly().tokenizer.emStrong;
   marked.use(markedOptions);
+  if (typeof katex !== 'undefined') marked.use({ extensions: mathExtensions() });
+
+  // ============================================================
+  // MATH ($…$, $$…$$, \(…\), \[…\])
+  // ============================================================
+
+  function renderMath(tex, displayMode) {
+    try {
+      return katex.renderToString(tex, { displayMode, throwOnError: false, strict: 'ignore' });
+    } catch {
+      return escapeHtml(tex);
+    }
+  }
+
+  function mathExtensions() {
+    const blockRules = [/^\$\$([\s\S]+?)\$\$[ \t]*(?:\n+|$)/, /^\\\[([\s\S]+?)\\\][ \t]*(?:\n+|$)/];
+    const inlineRules = [
+      [/^\$\$((?:\\.|[^\\$])+?)\$\$/, true],
+      [/^\\\[([\s\S]+?)\\\]/, true],
+      [/^\\\(([\s\S]+?)\\\)/, false],
+      // Like pandoc: no space just inside the dollars and no digit right after, so "$5 and $10" stays text.
+      [/^\$(?![\s$])((?:\\.|[^\\$])+?)(?<!\s)\$(?!\d)/, false]
+    ];
+    const math = (type, raw, text, display) =>
+      text.includes('\n\n') ? undefined : { type, raw, text: text.trim(), display };
+    return [
+      {
+        name: 'mathBlock',
+        level: 'block',
+        start: (src) => src.match(/^(?:\$\$|\\\[)/m)?.index,
+        tokenizer(src) {
+          for (const re of blockRules) {
+            const m = re.exec(src);
+            if (m) return { type: 'mathBlock', raw: m[0], text: m[1].trim() };
+          }
+        },
+        renderer: (token) => renderMath(token.text, true)
+      },
+      {
+        name: 'math',
+        level: 'inline',
+        start: (src) => src.match(/\$|\\[([]/)?.index,
+        tokenizer(src) {
+          for (const [re, display] of inlineRules) {
+            const m = re.exec(src);
+            if (m) return math('math', m[0], m[1], display);
+          }
+        },
+        renderer: (token) => renderMath(token.text, token.display)
+      }
+    ];
+  }
 
   function safeMarkedParse(text) {
     try {
@@ -158,6 +210,7 @@
   let items = [];
   let thinkingExpanded = true;
   let toolOutputsExpanded = false;
+  let showAllModels = false;
   let lastNotice = null;
 
   const messagesEl = document.getElementById('transcript');
@@ -406,6 +459,7 @@
         <div class="help-bar">
           <span class="help-hint"></span>
           <div class="help-actions">
+            <span id="composer-options" class="composer-options"></span>
             ${mode === 'busy' ? '<button type="button" class="header-toggle-btn" data-action="steer" title="Steer the running turn (Alt+Enter)">Steer</button>' : ''}
             <button type="button" class="header-toggle-btn" data-action="send" title="Send (Enter)">Send</button>
           </div>
@@ -414,6 +468,37 @@
     const input = document.getElementById('composer-input');
     input.value = value;
     if (hadFocus) input.focus();
+    lastOptionsHtml = '';
+  }
+
+  function optionsHtml(values, current, label) {
+    if (current && !values.includes(current)) values = [current, ...values];
+    return values
+      .map((v) => `<option value="${escapeHtml(v)}"${v === current ? ' selected' : ''}>${escapeHtml(label ? label(v) : v)}</option>`)
+      .join('');
+  }
+
+  /** Model and thinking selectors; only re-rendered when they change so an open dropdown isn't closed. */
+  let lastOptionsHtml = '';
+  function renderComposerOptions() {
+    const el = document.getElementById('composer-options');
+    if (!el) return;
+    const s = state.session || {};
+    const scoped = s.models?.scoped || [];
+    const all = s.models?.all || [];
+    const models = showAllModels || !scoped.length ? all : scoped;
+    let html = '';
+    if (models.length || s.model) {
+      html += `<select class="header-toggle-btn" data-select="set_model" title="Model">${optionsHtml(models, s.model)}</select>`;
+      if (scoped.length) {
+        html += `<button type="button" class="header-toggle-btn" data-action="toggle-all-models" aria-pressed="${showAllModels}" title="List all models instead of the session's scoped models">All models</button>`;
+      }
+    }
+    if (s.thinking) {
+      const levels = s.thinkingLevels || [s.thinking];
+      html += `<select class="header-toggle-btn" data-select="set_thinking" title="Thinking level">${optionsHtml(levels, s.thinking, (v) => `Thinking: ${v}`)}</select>`;
+    }
+    if (html !== lastOptionsHtml) el.innerHTML = lastOptionsHtml = html;
   }
 
   function nearBottom() {
@@ -442,6 +527,7 @@
     renderTail();
     renderHeader();
     renderComposer();
+    renderComposerOptions();
     document.title = `${label}: ${msg.session?.name || msg.session?.cwd || 'remote'}${msg.busy ? ' (working)' : ''}`;
     if (follow) scrollToBottom();
     firstState = false;
@@ -499,7 +585,11 @@
 
   function showNotice(level, text) {
     lastNotice = { level, text };
-    if (state) renderHeader();
+    if (!state) return;
+    renderHeader();
+    // A failed model/thinking switch leaves the dropdown showing the rejected choice.
+    lastOptionsHtml = '';
+    renderComposerOptions();
   }
 
   document.addEventListener('click', (e) => {
@@ -511,8 +601,17 @@
     if (action === 'abort') return void send('abort');
     if (action === 'send') return void submit(false);
     if (action === 'steer') return void submit(true);
+    if (action === 'toggle-all-models') {
+      showAllModels = !showAllModels;
+      return renderComposerOptions();
+    }
     const toggle = e.target.closest?.('[data-toggle]');
     if (toggle) toggle.classList.toggle(toggle.dataset.toggle);
+  });
+
+  document.addEventListener('change', (e) => {
+    const kind = e.target.dataset?.select;
+    if (kind) void send(kind, e.target.value);
   });
 
   const isEditableTarget = (element) => {

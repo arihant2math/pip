@@ -67,9 +67,12 @@ node --experimental-strip-types pi-live/watch-cli.ts pilive1:… --gui       wit
 ```
 
 This opens a page that looks like pi's `/export` HTML. It uses the export's own stylesheet, marked and
-highlight.js from the viewer's pi install, plus the viewer's theme colors. It updates live and has buttons to
-request control, send, steer (Alt+Enter) and abort. T and O toggle thinking and tool output, as in the export.
-Everything happens on the viewer's side, so **the host doesn't need to update**.
+highlight.js from the viewer's pi install, plus the viewer's theme colors. Math (`$…$`, `$$…$$`, `\(…\)`,
+`\[…\]`) is rendered with KaTeX. It updates live and has buttons to request control, send, steer (Alt+Enter)
+and abort, plus model and thinking-level selectors (the model list shows the session's scoped models; "All
+models" lists every model with credentials). T and O toggle thinking and tool output, as in the export.
+Rendering happens on the viewer's side, so the host doesn't need to update for it. The model and thinking
+selectors need a host running this version.
 
 The page is served on `127.0.0.1` at a random port, and the URL contains a random token. Every request needs
 the token. POSTs also need it in a custom header, which blocks cross-site requests. The server rejects
@@ -103,7 +106,8 @@ One bidirectional stream per viewer, with JSON frames prefixed by a 4-byte lengt
 3. The host then streams `item` / `delta` (batched every 50ms) / `tool_start` / `tool_end` / `busy` / `needs_input`.
    It sends `reset` after `/new`, `/resume`, `/tree` or compaction.
 
-Viewers send `prompt`, `steer`, `abort`, `control_request` and `ping`. Viewers reconnect with backoff after
+It sends `session` when the model or thinking level changes. Viewers send `prompt`, `steer`, `abort`,
+`set_model`, `set_thinking` (these need control), `control_request` and `ping`. Viewers reconnect with backoff after
 network drops.
 
 The host keeps its state on `globalThis`, so a share survives `/reload` and session switches. It ends when pi

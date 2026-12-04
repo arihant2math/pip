@@ -125,6 +125,9 @@ export abstract class ViewModel {
 					for (const r of f.running ?? []) s.running.set(r.id, { name: r.name, args: r.args });
 				}
 				break;
+			case "session":
+				s.session = f.session;
+				break;
 			case "item":
 				s.items.push(f.item);
 				if (s.items.length > MAX_ITEMS) {

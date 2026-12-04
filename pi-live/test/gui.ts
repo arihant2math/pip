@@ -77,7 +77,11 @@ try {
 	const page = await fetch(url).then((r) => r.text());
 	check(page.includes("--userMessageBg") && page.includes(".user-message"), "page has export CSS with theme vars");
 	check(page.includes("marked") && page.includes("hljs"), "page bundles marked + highlight.js");
-	check(!page.includes("{{"), "no unreplaced template placeholders");
+	check(!/\{\{[A-Z_]+\}\}/.test(page), "no unreplaced template placeholders");
+	check(page.includes("katex") && page.includes("/katex-fonts/KaTeX_Main-Regular.woff2"), "page bundles KaTeX with local font URLs");
+	const fontRes = await fetch(`${new URL(url).origin}/katex-fonts/KaTeX_Main-Regular.woff2`);
+	check(fontRes.ok && fontRes.headers.get("content-type") === "font/woff2", "KaTeX font served");
+	check((await fetch(`${new URL(url).origin}/katex-fonts/..%2Fkatex.min.js`)).status === 404, "only font files are served");
 	check((await fetch(base + "/")).status === 403, "page without token refused");
 	check((await fetch(`${base}/events`)).status === 403, "events without token refused");
 	const u = new URL(url);
@@ -137,6 +141,18 @@ try {
 	check((await send({ t: "abort" })).ok, "abort sent");
 	await until(() => events.at(-1)?.data.busy === false, "idle after abort", 30_000);
 	check(true, "abort settled");
+
+	const session = () => events.at(-1)?.data.session;
+	check(session()?.models?.all.includes("faux/echo-think") && session()?.thinking === "off", "session lists models and thinking level");
+	check((await send({ t: "set_model", text: "faux/echo-think" })).ok, "model switch sent");
+	await until(() => session()?.model === "faux/echo-think" && session().thinkingLevels.length > 1, "model switch over SSE");
+	check(true, "model switched; thinking levels updated");
+	check((await send({ t: "set_thinking", text: "high" })).ok, "thinking switch sent");
+	await until(() => session()?.thinking === "high", "thinking switch over SSE");
+	check(true, "thinking level switched");
+	await send({ t: "set_model", text: "faux/nope" });
+	await until(() => events.some((e) => e.ev === "notice" && /not available/.test(e.data.text)), "unknown model refused");
+	check(true, "unknown model refused");
 
 	if (keep) {
 		console.log(`\nleaving it running: open ${url}\nCtrl+C to stop`);

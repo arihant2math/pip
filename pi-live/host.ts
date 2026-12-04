@@ -6,6 +6,7 @@
  * switches; each extension runtime re-attaches its `pi` and `ctx` on session_start.
  */
 import * as crypto from "node:crypto";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadIroh } from "./iroh.ts";
 import {
@@ -33,6 +34,9 @@ const MAX_PROMPT_CHARS = 64_000;
 /** Command rate limit per viewer: at most N commands per window. */
 const CMD_WINDOW_MS = 10_000;
 const CMD_MAX = 10;
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+const modelRef = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
 
 interface Viewer {
 	id: string;
@@ -179,6 +183,31 @@ export class LiveHost {
 		return { error: r.error, info: r.info };
 	}
 
+	/** Switches the model or thinking level (no permission checks; callers do those). */
+	async configure(f: ClientFrame): Promise<{ error?: string; done?: string }> {
+		const pi = this.pi;
+		const ctx = this.ctx;
+		if (!pi || !ctx) return { error: "host session is not ready" };
+		if (f.t === "set_thinking") {
+			if (!(THINKING_LEVELS as readonly string[]).includes(f.level)) return { error: `unknown thinking level '${f.level}'` };
+			pi.setThinkingLevel(f.level as (typeof THINKING_LEVELS)[number]);
+			return { done: `set thinking to ${pi.getThinkingLevel()}` };
+		}
+		if (f.t !== "set_model") return {};
+		const ref = String(f.model);
+		const model = ctx.modelRegistry.getAvailable().find((m) => modelRef(m) === ref);
+		if (!model) return { error: `model not available: ${ref}` };
+		try {
+			if (!(await pi.setModel(model))) return { error: `no credentials for ${model.provider}` };
+		} catch (err) {
+			return { error: `could not switch model: ${errorMessage(err)}` };
+		}
+		// Scoped entries like `model:high` carry a thinking level, as when cycling models in the TUI.
+		const level = ctx.scopedModels.find((s) => modelRef(s.model) === ref)?.thinkingLevel;
+		if (level) pi.setThinkingLevel(level);
+		return { done: `switched model to ${ref}` };
+	}
+
 	// -------------------------------------------------------------------------------------------
 	// Session events (called from index.ts handlers)
 
@@ -229,6 +258,12 @@ export class LiveHost {
 	onPrompt(waiting: boolean, title?: string) {
 		this.waitingForHost = waiting;
 		this.broadcast({ t: "needs_input", waiting, title });
+	}
+
+	/** Model or thinking level changed. */
+	sessionChanged() {
+		if ((!this.viewers.size && !this.locals.size) || !this.ctx) return;
+		this.broadcast({ t: "session", session: this.sessionInfo() });
 	}
 
 	/** Session replaced, tree navigated or compacted: resend the transcript. */
@@ -365,6 +400,8 @@ export class LiveHost {
 			case "prompt":
 			case "steer":
 			case "abort":
+			case "set_model":
+			case "set_thinking":
 				break;
 			default:
 				return;
@@ -381,6 +418,12 @@ export class LiveHost {
 		}
 		v.cmdTimes.push(now);
 
+		if (f.t === "set_model" || f.t === "set_thinking") {
+			const r = await this.configure(f);
+			if (r.error) v.writer.write({ t: "notice", level: "error", text: r.error });
+			else if (r.done) this.notifyHost(`${v.name} ${r.done}`, "info");
+			return;
+		}
 		const r = this.deliver(f);
 		if (r.error) v.writer.write({ t: "notice", level: "error", text: r.error });
 		else if (r.info) v.writer.write({ t: "notice", level: "info", text: r.info });
@@ -501,7 +544,13 @@ export class LiveHost {
 			name = ctx.sessionManager.getSessionName();
 			sessionId = ctx.sessionManager.getSessionId();
 		} catch {}
-		return { cwd: ctx.cwd, name, sessionId, model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined };
+		const info: SessionInfo = { cwd: ctx.cwd, name, sessionId, model: ctx.model ? modelRef(ctx.model) : undefined };
+		try {
+			if (this.pi) info.thinking = this.pi.getThinkingLevel();
+			if (ctx.model) info.thinkingLevels = getSupportedThinkingLevels(ctx.model);
+			info.models = { scoped: ctx.scopedModels.map((s) => modelRef(s.model)), all: ctx.modelRegistry.getAvailable().map(modelRef) };
+		} catch {}
+		return info;
 	}
 
 	private isBusy(): boolean {

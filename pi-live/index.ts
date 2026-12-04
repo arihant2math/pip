@@ -133,6 +133,8 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_end", (e) => {
 		if (!e.parentToolCallId) host.onToolEnd(e.toolCallId, e.isError);
 	});
+	pi.on("model_select", () => host.sessionChanged());
+	pi.on("thinking_level_select", () => host.sessionChanged());
 	pi.on("ui_prompt_start", (e) => host.onPrompt(true, e.title));
 	pi.on("ui_prompt_end", () => host.onPrompt(false));
 

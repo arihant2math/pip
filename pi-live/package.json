@@ -9,9 +9,11 @@
     "extensions": ["./index.ts"]
   },
   "dependencies": {
-    "@number0/iroh": "^1.1.0"
+    "@number0/iroh": "^1.1.0",
+    "katex": "^0.19.1"
   },
   "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
   }

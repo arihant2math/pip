@@ -24,7 +24,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.5.2",
-    "@number0/iroh": "^1.1.0"
+    "@number0/iroh": "^1.1.0",
+    "katex": "^0.19.1"
   },
   "scripts": {
     "check": "tsc -p .",

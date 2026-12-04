@@ -28,6 +28,22 @@ interface ExportAssets {
 	marked: string;
 	markedCjk: string;
 	hljs: string;
+	/** KaTeX, if installed; math stays as plain text without it. */
+	katex?: { js: string; css: string; fonts: string };
+}
+
+/** KaTeX's dist dir. Fonts are served from `/katex-fonts/` instead of being inlined, since most pages never use them. */
+function loadKatex(): ExportAssets["katex"] {
+	try {
+		const require = createRequire(path.join(here, "package.json"));
+		const dist = path.join(path.dirname(require.resolve("katex/package.json")), "dist");
+		const css = fs
+			.readFileSync(path.join(dist, "katex.min.css"), "utf8")
+			.replace(/src:url\(fonts\/([\w-]+\.woff2)\) format\("woff2"\)[^;}]*/g, 'src:url(/katex-fonts/$1) format("woff2")');
+		return { js: fs.readFileSync(path.join(dist, "katex.min.js"), "utf8"), css, fonts: path.join(dist, "fonts") };
+	} catch {
+		return undefined;
+	}
 }
 
 /** Candidate pi package dirs: the running pi first, then pi-live's own node_modules copy. */
@@ -61,6 +77,7 @@ function loadAssets(): Promise<ExportAssets> {
 					marked: read(path.join(vendor, "marked.min.js")),
 					markedCjk: fs.existsSync(path.join(vendor, "marked-cjk-friendly.min.js")) ? read(path.join(vendor, "marked-cjk-friendly.min.js")) : "",
 					hljs: read(path.join(vendor, "highlight.min.js")),
+					katex: loadKatex(),
 				};
 			}
 		}
@@ -185,6 +202,9 @@ function buildPage(assets: ExportAssets, theme: GuiTheme, token: string, local: 
 ${css}
     /* Thinking is rendered as markdown; the export shows it as preformatted text. */
     .thinking-text.markdown-content { white-space: normal; }
+    .katex-display { overflow-x: auto; overflow-y: hidden; }
+    .composer-options { display: contents; }
+${assets.katex?.css ?? ""}
   </style>
 </head>
 <body>
@@ -198,6 +218,7 @@ ${css}
   <script>${scriptSafe(assets.marked)}</script>
   <script>${scriptSafe(assets.markedCjk)}</script>
   <script>${scriptSafe(assets.hljs)}</script>
+  <script>${scriptSafe(assets.katex?.js ?? "")}</script>
   <script>
 ${scriptSafe(app)}
   </script>
@@ -227,6 +248,7 @@ export class WatchGui {
 	private unsubscribe?: () => void;
 	private heartbeat?: NodeJS.Timeout;
 	private page?: string;
+	private katexFonts?: string;
 	private readonly viewer: ViewModel;
 	private readonly theme: GuiTheme;
 	private readonly local: boolean;
@@ -249,7 +271,9 @@ export class WatchGui {
 	/** Starts the local server; resolves to the page URL. */
 	async start(): Promise<string> {
 		if (this.server) return this.url;
-		this.page = buildPage(await loadAssets(), this.theme, this.token, this.local);
+		const assets = await loadAssets();
+		this.page = buildPage(assets, this.theme, this.token, this.local);
+		this.katexFonts = assets.katex?.fonts;
 		const server = http.createServer((req, res) => this.handle(req, res));
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);
@@ -298,9 +322,19 @@ export class WatchGui {
 				"referrer-policy": "no-referrer",
 				"x-content-type-options": "nosniff",
 				"content-security-policy":
-					"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+					"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 			});
 			return res.end(this.page);
+		}
+		// Public files from the katex package; CSS can't add the token to font URLs.
+		const font = /^\/katex-fonts\/(KaTeX_[\w-]+\.woff2)$/.exec(url.pathname);
+		if (req.method === "GET" && font && this.katexFonts) {
+			fs.readFile(path.join(this.katexFonts, font[1]!), (err, data) => {
+				if (err) return this.reply(res, 404, "not found");
+				res.writeHead(200, { "content-type": "font/woff2", "cache-control": "max-age=86400" });
+				res.end(data);
+			});
+			return;
 		}
 		if (req.method === "GET" && url.pathname === "/events") {
 			if (!queryOk) return this.reply(res, 403, "missing or wrong token");
@@ -352,6 +386,13 @@ export class WatchGui {
 				return v.requestControl() ? { ok: true } : { ok: false, error: "not connected" };
 			case "abort":
 				return v.send({ t: "abort" }) ? { ok: true } : { ok: false, error: "not connected" };
+			case "set_model":
+			case "set_thinking":
+				if (!text) return { ok: false, error: "nothing selected" };
+				if (!v.state.control) return { ok: false, error: "you don't have control yet" };
+				return v.send(msg.t === "set_model" ? { t: "set_model", model: text } : { t: "set_thinking", level: text })
+					? { ok: true }
+					: { ok: false, error: "not connected" };
 			case "prompt":
 			case "steer":
 				if (!text) return { ok: false, error: "empty message" };

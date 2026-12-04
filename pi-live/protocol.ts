@@ -35,8 +35,14 @@ export interface SessionInfo {
 	/** Host's display name for the session, if any. */
 	name?: string;
 	cwd: string;
+	/** Current model as `provider/id`. */
 	model?: string;
 	sessionId?: string;
+	/** Current thinking level and the levels the current model supports. */
+	thinking?: string;
+	thinkingLevels?: string[];
+	/** Models the host can switch to (`provider/id`): the session's scoped set (empty if unscoped) and all with credentials. */
+	models?: { scoped: string[]; all: string[] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -48,6 +54,8 @@ export type ClientFrame =
 	| { t: "steer"; text: string }
 	| { t: "abort" }
 	| { t: "control_request" }
+	| { t: "set_model"; model: string }
+	| { t: "set_thinking"; level: string }
 	| { t: "ping"; n: number };
 
 export type HostFrame =
@@ -66,6 +74,8 @@ export type HostFrame =
 			running?: { id: string; name: string; args: string }[];
 	  }
 	| { t: "reset"; session: SessionInfo; items: Item[]; omitted: number; busy: boolean }
+	/** Session info changed (model, thinking level). */
+	| { t: "session"; session: SessionInfo }
 	| { t: "item"; item: Item }
 	| { t: "delta"; kind: "text" | "thinking"; text: string }
 	| { t: "tool_start"; id: string; name: string; args: string }

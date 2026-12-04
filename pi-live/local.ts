@@ -19,6 +19,10 @@ export class LocalView extends ViewModel {
 
 	send(frame: ClientFrame): boolean {
 		if (this.state.conn !== "live") return false;
+		if (frame.t === "set_model" || frame.t === "set_thinking") {
+			void this.host.configure(frame).then((r) => r.error && this.notice("error", r.error));
+			return true;
+		}
 		const r = this.host.localCommand(frame);
 		if (r.error) {
 			this.notice("error", r.error);
