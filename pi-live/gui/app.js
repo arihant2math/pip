@@ -178,7 +178,7 @@
 
   function thinkingHtml(text) {
     return `<div class="thinking-block">
-      <div class="thinking-text"${thinkingExpanded ? '' : ' style="display: none"'}>${escapeHtml(text)}</div>
+      <div class="thinking-text markdown-content"${thinkingExpanded ? '' : ' style="display: none"'}>${safeMarkedParse(text)}</div>
       <div class="thinking-collapsed"${thinkingExpanded ? '' : ' style="display: block"'}>Thinking ...</div>
     </div>`;
   }

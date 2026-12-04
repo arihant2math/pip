@@ -183,6 +183,8 @@ function buildPage(assets: ExportAssets, theme: GuiTheme, token: string, local: 
   <title>${local ? "pi" : "pi-live"}</title>
   <style>
 ${css}
+    /* Thinking is rendered as markdown; the export shows it as preformatted text. */
+    .thinking-text.markdown-content { white-space: normal; }
   </style>
 </head>
 <body>
