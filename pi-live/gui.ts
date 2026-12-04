@@ -1,9 +1,8 @@
 /**
  * Browser GUI for a pi-live viewer.
  *
- * Serves a page on 127.0.0.1 that looks like pi's `/export` HTML: it reuses pi's export template CSS
- * (with the viewer's theme colors), the vendored marked + highlight.js, and the export's markup classes.
- * Only the viewer side is involved, so hosts don't need to update.
+ * Serves the Svelte app in `gui/index.html` (built from `web/`) on 127.0.0.1, with the viewer's pi
+ * theme mapped onto its colors. Only the viewer side is involved, so hosts don't need to update.
  *
  * The page gets state over Server-Sent Events and sends prompts/steer/abort/control requests back with
  * POST. Every request needs a random per-session token; the server checks the Host header against
@@ -21,26 +20,17 @@ import type { ViewModel, ViewState } from "./client.ts";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // ---------------------------------------------------------------------------------------------
-// Export template assets (from the viewer's own pi install)
+// Assets
 
-interface ExportAssets {
-	css: string;
-	marked: string;
-	markedCjk: string;
-	hljs: string;
-	/** KaTeX, if installed; math stays as plain text without it. */
-	katex?: { js: string; css: string; fonts: string };
-}
-
-/** KaTeX's dist dir. Fonts are served from `/katex-fonts/` instead of being inlined, since most pages never use them. */
-function loadKatex(): ExportAssets["katex"] {
+/** KaTeX's stylesheet, with fonts served from `/katex-fonts/` instead of being inlined into the page. */
+function loadKatex(): { css: string; fonts: string } | undefined {
 	try {
 		const require = createRequire(path.join(here, "package.json"));
 		const dist = path.join(path.dirname(require.resolve("katex/package.json")), "dist");
 		const css = fs
 			.readFileSync(path.join(dist, "katex.min.css"), "utf8")
 			.replace(/src:url\(fonts\/([\w-]+\.woff2)\) format\("woff2"\)[^;}]*/g, 'src:url(/katex-fonts/$1) format("woff2")');
-		return { js: fs.readFileSync(path.join(dist, "katex.min.js"), "utf8"), css, fonts: path.join(dist, "fonts") };
+		return { css, fonts: path.join(dist, "fonts") };
 	} catch {
 		return undefined;
 	}
@@ -61,41 +51,13 @@ async function piPackageDirs(): Promise<string[]> {
 	return [...new Set(dirs)];
 }
 
-let assetsPromise: Promise<ExportAssets> | undefined;
-function loadAssets(): Promise<ExportAssets> {
-	assetsPromise ??= (async () => {
-		const tried: string[] = [];
-		for (const pkg of await piPackageDirs()) {
-			for (const dir of [path.join(pkg, "dist", "core", "export-html"), path.join(pkg, "src", "core", "export-html"), path.join(pkg, "export-html")]) {
-				tried.push(dir);
-				const css = path.join(dir, "template.css");
-				const vendor = path.join(dir, "vendor");
-				if (!fs.existsSync(css) || !fs.existsSync(path.join(vendor, "marked.min.js"))) continue;
-				const read = (f: string) => fs.readFileSync(f, "utf8");
-				return {
-					css: read(css),
-					marked: read(path.join(vendor, "marked.min.js")),
-					markedCjk: fs.existsSync(path.join(vendor, "marked-cjk-friendly.min.js")) ? read(path.join(vendor, "marked-cjk-friendly.min.js")) : "",
-					hljs: read(path.join(vendor, "highlight.min.js")),
-					katex: loadKatex(),
-				};
-			}
-		}
-		assetsPromise = undefined;
-		throw new Error(`could not find pi's export-html template (tried ${tried.join(", ") || "nothing"}); run \`npm install\` in pi-live`);
-	})();
-	return assetsPromise;
-}
-
 // ---------------------------------------------------------------------------------------------
-// Theme → CSS variables (mirrors pi's export-html/index.ts)
+// Theme → CSS variables
 
 export interface GuiTheme {
-	/** Theme token → CSS color. */
-	colors: Record<string, string>;
-	pageBg: string;
-	cardBg: string;
-	infoBg: string;
+	/** CSS variable → color, in the app's (shadcn) vocabulary. */
+	vars: Record<string, string>;
+	dark: boolean;
 }
 
 function parseRgb(color: string): { r: number; g: number; b: number } | undefined {
@@ -106,22 +68,14 @@ function parseRgb(color: string): { r: number; g: number; b: number } | undefine
 	return undefined;
 }
 
-function deriveExportColors(base: string): { pageBg: string; cardBg: string; infoBg: string } {
-	const c = parseRgb(base);
-	if (!c) return { pageBg: "rgb(24, 24, 30)", cardBg: "rgb(30, 30, 36)", infoBg: "rgb(60, 55, 40)" };
+function luminance(color: string): number | undefined {
+	const c = parseRgb(color);
+	if (!c) return undefined;
 	const lin = (v: number) => {
 		const s = v / 255;
 		return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 	};
-	const lum = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
-	const adj = (f: number) => {
-		const a = (v: number) => Math.min(255, Math.max(0, Math.round(v * f)));
-		return `rgb(${a(c.r)}, ${a(c.g)}, ${a(c.b)})`;
-	};
-	if (lum > 0.5) {
-		return { pageBg: adj(0.96), cardBg: base, infoBg: `rgb(${Math.min(255, c.r + 10)}, ${Math.min(255, c.g + 5)}, ${Math.max(0, c.b - 20)})` };
-	}
-	return { pageBg: adj(0.7), cardBg: adj(0.85), infoBg: `rgb(${Math.min(255, c.r + 20)}, ${Math.min(255, c.g + 15)}, ${c.b})` };
+	return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
 }
 
 /** pi's internal theme module (not part of the public API), for named themes outside the TUI. */
@@ -142,7 +96,7 @@ async function loadThemeModule(): Promise<any | undefined> {
  */
 export async function resolveGuiTheme(opts: { theme?: { name?: string; colors?: Record<string, unknown> }; name?: string } = {}): Promise<GuiTheme> {
 	let colors: Record<string, string> | undefined;
-	let exp: { pageBg?: string; cardBg?: string; infoBg?: string } = {};
+	let exp: { pageBg?: string; cardBg?: string } = {};
 	const name = opts.theme?.name ?? opts.name ?? "dark";
 	const themeMod = await loadThemeModule();
 
@@ -165,65 +119,54 @@ export async function resolveGuiTheme(opts: { theme?: { name?: string; colors?: 
 	try {
 		exp = themeMod?.getThemeExportColors?.(name) ?? {};
 	} catch {}
-	colors ??= {};
-	const derived = deriveExportColors(colors.userMessageBg || "#343541");
-	return {
-		colors,
-		pageBg: exp.pageBg ?? derived.pageBg,
-		cardBg: exp.cardBg ?? derived.cardBg,
-		infoBg: exp.infoBg ?? derived.infoBg,
+	return themeVars(colors ?? {}, exp);
+}
+
+/** Maps pi theme tokens onto the app's variables; anything missing keeps the app's defaults. */
+function themeVars(c: Record<string, string>, exp: { pageBg?: string; cardBg?: string }): GuiTheme {
+	const bg = exp.pageBg ?? c.userMessageBg;
+	const lum = bg ? luminance(bg) : undefined;
+	const dark = lum === undefined || lum < 0.4;
+	const fade = (color: string | undefined, pct: number) => color && `color-mix(in oklab, ${color} ${pct}%, transparent)`;
+	const vars: Record<string, string | undefined> = {
+		background: bg,
+		foreground: c.text,
+		card: exp.cardBg,
+		"card-foreground": c.text,
+		popover: exp.cardBg,
+		"popover-foreground": c.text,
+		primary: c.accent,
+		"primary-foreground": bg,
+		secondary: c.selectedBg,
+		"secondary-foreground": c.text,
+		muted: c.toolPendingBg,
+		"muted-foreground": c.muted,
+		accent: c.selectedBg,
+		"accent-foreground": c.text,
+		destructive: c.error,
+		border: fade(c.borderMuted, 35),
+		input: fade(c.borderMuted, 50),
+		ring: c.accent,
 	};
+	const safe = Object.entries(vars).filter((e): e is [string, string] => typeof e[1] === "string" && !/[;{}<]/.test(e[1]));
+	return { vars: Object.fromEntries(safe), dark };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Page
 
-const scriptSafe = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1");
-
-function buildPage(assets: ExportAssets, theme: GuiTheme, token: string, local: boolean): string {
-	const themeVars = Object.entries(theme.colors)
-		.filter(([k, v]) => /^[a-zA-Z0-9_-]+$/.test(k) && typeof v === "string" && !/[;{}<]/.test(v))
+function buildPage(theme: GuiTheme, token: string, local: boolean, katexCss: string): string {
+	const app = fs.readFileSync(path.join(here, "gui", "index.html"), "utf8");
+	const vars = Object.entries(theme.vars)
 		.map(([k, v]) => `--${k}: ${v};`)
-		.join("\n      ");
-	const css = assets.css
-		.replace("{{THEME_VARS}}", themeVars)
-		.replace("{{BODY_BG}}", theme.pageBg)
-		.replace("{{CONTAINER_BG}}", theme.cardBg)
-		.replace("{{INFO_BG}}", theme.infoBg);
-	const app = fs.readFileSync(path.join(here, "gui", "app.js"), "utf8");
+		.join(" ");
 	const config = JSON.stringify({ token, local }).replace(/</g, "\\u003c");
-	return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${local ? "pi" : "pi-live"}</title>
-  <style>
-${css}
-    /* Thinking is rendered as markdown; the export shows it as preformatted text. */
-    .thinking-text.markdown-content { white-space: normal; }
-    .katex-display { overflow-x: auto; overflow-y: hidden; }
-    .composer-options { display: contents; }
-${assets.katex?.css ?? ""}
-  </style>
-</head>
-<body>
-  <div id="app">
-    <main id="content">
-      <div id="header-container"></div>
-      <div id="messages"><div id="transcript" style="display: contents"></div><div id="composer-container" style="display: contents"></div></div>
-    </main>
-  </div>
-  <script id="pi-live-config" type="application/json">${config}</script>
-  <script>${scriptSafe(assets.marked)}</script>
-  <script>${scriptSafe(assets.markedCjk)}</script>
-  <script>${scriptSafe(assets.hljs)}</script>
-  <script>${scriptSafe(assets.katex?.js ?? "")}</script>
-  <script>
-${scriptSafe(app)}
-  </script>
-</body>
-</html>`;
+	const inject = `<style>:root, .dark { ${vars} }\n${katexCss.replace(/<\//g, "<\\/")}</style>
+<script id="pi-live-config" type="application/json">${config}</script>`;
+	return app
+		.replace("<html", `<html${theme.dark ? ' class="dark"' : ""}`)
+		.replace("<title>pi</title>", `<title>${local ? "pi" : "pi-live"}</title>`)
+		.replace("</head>", () => `${inject}\n</head>`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -271,9 +214,9 @@ export class WatchGui {
 	/** Starts the local server; resolves to the page URL. */
 	async start(): Promise<string> {
 		if (this.server) return this.url;
-		const assets = await loadAssets();
-		this.page = buildPage(assets, this.theme, this.token, this.local);
-		this.katexFonts = assets.katex?.fonts;
+		const katex = loadKatex();
+		this.page = buildPage(this.theme, this.token, this.local, katex?.css ?? "");
+		this.katexFonts = katex?.fonts;
 		const server = http.createServer((req, res) => this.handle(req, res));
 		await new Promise<void>((resolve, reject) => {
 			server.once("error", reject);

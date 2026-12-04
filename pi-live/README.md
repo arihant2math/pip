@@ -66,13 +66,17 @@ session as if you typed them. It works whether or not you're also sharing with `
 node --experimental-strip-types pi-live/watch-cli.ts pilive1:… --gui       without pi [--theme light] [--no-open]
 ```
 
-This opens a page that looks like pi's `/export` HTML. It uses the export's own stylesheet, marked and
-highlight.js from the viewer's pi install, plus the viewer's theme colors. Math (`$…$`, `$$…$$`, `\(…\)`,
-`\[…\]`) is rendered with KaTeX. It updates live and has buttons to request control, send, steer (Alt+Enter)
-and abort, plus model and thinking-level selectors (the model list shows the session's scoped models; "All
-models" lists every model with credentials). T and O toggle thinking and tool output, as in the export.
-Rendering happens on the viewer's side, so the host doesn't need to update for it. The model and thinking
-selectors need a host running this version.
+This opens a chat view built with Svelte and shadcn-svelte's AI Elements, in the viewer's pi theme
+colors. Thinking and tool calls show as collapsible steps, and replies are rendered as markdown with
+syntax highlighting and KaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`). It updates live and has a prompt
+box with send, steer (Alt+Enter) and stop, plus model and thinking-level menus (the model menu shows the
+session's scoped models, with "All models" listing every model with credentials). Viewers without control
+get a "Request control" button. Rendering happens on the viewer's side, so the host doesn't need to update
+for it. The model and thinking menus need a host running this version.
+
+The page is a single prebuilt file, `gui/index.html`, built from `web/`. After changing `web/`, run
+`npm install && npm run build` there and commit the rebuilt `gui/index.html`. For live reload, start a GUI
+(for example `test/gui.ts --keep`), then run `PI_LIVE_GUI=<its url> npm run dev` in `web/`.
 
 The page is served on `127.0.0.1` at a random port, and the URL contains a random token. Every request needs
 the token. POSTs also need it in a custom header, which blocks cross-site requests. The server rejects
@@ -122,7 +126,8 @@ exits.
 | `transcript.ts` | pi messages → compact items, text rendering |
 | `watch-view.ts` | TUI overlay |
 | `watch-cli.ts` | standalone viewer |
-| `gui.ts`, `gui/app.js` | browser viewer: local HTTP + SSE server, page built from pi's export template |
+| `gui.ts` | browser viewer: local HTTP + SSE server; serves `gui/index.html` with theme colors |
+| `web/` | the browser app (Svelte + shadcn-svelte); builds to `gui/index.html` |
 | `local.ts` | `/gui`: in-process view of the host's own session |
 | `test/e2e.ts` | end-to-end test over real iroh with a scripted model |
 | `test/gui.ts` | browser viewer test (auth, SSE, prompt/steer/abort); `--keep` leaves it running |

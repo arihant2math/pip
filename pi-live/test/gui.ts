@@ -75,10 +75,9 @@ try {
 	console.log(`gui: ${url}`);
 
 	const page = await fetch(url).then((r) => r.text());
-	check(page.includes("--userMessageBg") && page.includes(".user-message"), "page has export CSS with theme vars");
-	check(page.includes("marked") && page.includes("hljs"), "page bundles marked + highlight.js");
-	check(!/\{\{[A-Z_]+\}\}/.test(page), "no unreplaced template placeholders");
-	check(page.includes("katex") && page.includes("/katex-fonts/KaTeX_Main-Regular.woff2"), "page bundles KaTeX with local font URLs");
+	check(/:root, \.dark \{ --background: #[0-9a-f]{6};/.test(page) && page.includes('<html class="dark"'), "page has theme vars");
+	check(page.includes('id="pi-live-config"') && page.includes('<script type="module"'), "page has config and the app bundle");
+	check(page.includes("/katex-fonts/KaTeX_Main-Regular.woff2"), "page has KaTeX CSS with local font URLs");
 	const fontRes = await fetch(`${new URL(url).origin}/katex-fonts/KaTeX_Main-Regular.woff2`);
 	check(fontRes.ok && fontRes.headers.get("content-type") === "font/woff2", "KaTeX font served");
 	check((await fetch(`${new URL(url).origin}/katex-fonts/..%2Fkatex.min.js`)).status === 404, "only font files are served");
