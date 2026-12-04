@@ -43,6 +43,23 @@ export interface SessionInfo {
 	thinkingLevels?: string[];
 	/** Models the host can switch to (`provider/id`): the session's scoped set (empty if unscoped) and all with credentials. */
 	models?: { scoped: string[]; all: string[] };
+	usage?: SessionUsage;
+}
+
+/** Token and cost totals for the session, as in pi's footer. */
+export interface SessionUsage {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+	/** Share of the latest prompt served from cache, in percent. */
+	cacheHit?: number;
+	/** The provider is billed through a subscription. */
+	subscription: boolean;
+	/** Context use in percent (null right after compaction) and the window size in tokens. */
+	context: { percent: number | null; window: number };
+	autoCompact: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

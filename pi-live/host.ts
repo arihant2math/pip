@@ -21,6 +21,7 @@ import {
 	PROTOCOL_VERSION,
 	readFrame,
 	type SessionInfo,
+	type SessionUsage,
 } from "./protocol.ts";
 import { argPreview, entriesToItems, tail } from "./transcript.ts";
 
@@ -222,6 +223,7 @@ export class LiveHost {
 		this.streaming = { text: "", thinking: "" };
 		this.running.clear();
 		this.broadcast({ t: "busy", busy: false, aborted });
+		this.sessionChanged();
 	}
 
 	onMessageStart(message: any) {
@@ -242,6 +244,8 @@ export class LiveHost {
 		if (item.k === "assistant") this.streaming = { text: "", thinking: "" };
 		if (item.k === "tool" && item.id) this.running.delete(item.id);
 		this.broadcast({ t: "item", item });
+		// Usage and context only change with assistant messages.
+		if (item.k === "assistant") this.sessionChanged();
 	}
 
 	onToolStart(id: string, name: string, args: unknown) {
@@ -549,8 +553,43 @@ export class LiveHost {
 			if (this.pi) info.thinking = this.pi.getThinkingLevel();
 			if (ctx.model) info.thinkingLevels = getSupportedThinkingLevels(ctx.model);
 			info.models = { scoped: ctx.scopedModels.map((s) => modelRef(s.model)), all: ctx.modelRegistry.getAvailable().map(modelRef) };
+			info.usage = this.usage();
 		} catch {}
 		return info;
+	}
+
+	/** Mirrors pi's footer: totals over every entry, cache hit rate of the latest prompt. */
+	private usage(): SessionUsage | undefined {
+		const ctx = this.ctx;
+		if (!ctx) return undefined;
+		const u: SessionUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, subscription: false, context: { percent: null, window: 0 }, autoCompact: true };
+		const add = (x: any) => {
+			if (!x) return;
+			u.input += x.input ?? 0;
+			u.output += x.output ?? 0;
+			u.cacheRead += x.cacheRead ?? 0;
+			u.cacheWrite += x.cacheWrite ?? 0;
+			u.cost += x.cost?.total ?? 0;
+		};
+		for (const e of ctx.sessionManager.getEntries() as any[]) {
+			if (e.type === "usage") add(e.usage);
+			else if (e.type === "message" && e.message.role === "assistant") {
+				const m = e.message.usage;
+				add(m);
+				const prompt = (m?.input ?? 0) + (m?.cacheRead ?? 0) + (m?.cacheWrite ?? 0);
+				u.cacheHit = prompt > 0 ? (m.cacheRead / prompt) * 100 : undefined;
+			} else if (e.type === "message" && e.message.role === "toolResult") add(e.message.usage);
+			else if (e.type === "branch_summary" || e.type === "compaction") add(e.usage);
+		}
+		const context = ctx.getContextUsage();
+		u.context = { percent: context?.percent ?? null, window: context?.contextWindow ?? ctx.model?.contextWindow ?? 0 };
+		if (ctx.model) {
+			u.subscription =
+				ctx.model.provider === "kimi-coding" ||
+				(ctx.modelRegistry.isUsingOAuth(ctx.model) && ctx.modelRegistry.getProvider(ctx.model.provider)?.auth.oauth?.isSubscription === true);
+		}
+		u.autoCompact = (this.pi?.getSettings() as any)?.compaction?.enabled !== false;
+		return u;
 	}
 
 	private isBusy(): boolean {

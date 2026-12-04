@@ -147,6 +147,11 @@ function themeVars(c: Record<string, string>, exp: { pageBg?: string; cardBg?: s
 		border: fade(c.borderMuted, 35),
 		input: fade(c.borderMuted, 50),
 		ring: c.accent,
+		warning: c.warning,
+		// The TUI colors the editor border by thinking level; the app does the same for the send button.
+		...Object.fromEntries(
+			["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((l) => [`thinking-${l}`, c[`thinking${l[0]!.toUpperCase()}${l.slice(1)}`]]),
+		),
 	};
 	const safe = Object.entries(vars).filter((e): e is [string, string] => typeof e[1] === "string" && !/[;{}<]/.test(e[1]));
 	return { vars: Object.fromEntries(safe), dark };

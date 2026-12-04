@@ -20,6 +20,19 @@ export interface SessionInfo {
 	thinking?: string;
 	thinkingLevels?: string[];
 	models?: { scoped: string[]; all: string[] };
+	usage?: SessionUsage;
+}
+
+export interface SessionUsage {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+	cacheHit?: number;
+	subscription: boolean;
+	context: { percent: number | null; window: number };
+	autoCompact: boolean;
 }
 
 export interface LiveStatus {

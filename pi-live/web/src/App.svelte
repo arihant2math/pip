@@ -7,6 +7,8 @@
 	import NavigationIcon from "@lucide/svelte/icons/navigation";
 	import SquareIcon from "@lucide/svelte/icons/square";
 	import Markdown from "$lib/components/markdown.svelte";
+	import ModelPicker from "$lib/components/model-picker.svelte";
+	import UsageBar from "$lib/components/usage-bar.svelte";
 	import ToolStep from "$lib/components/tool-step.svelte";
 	import * as Bubble from "$lib/components/ui/bubble/index.js";
 	import { Button } from "$lib/components/ui/button/index.js";
@@ -47,7 +49,8 @@
 	const scoped = $derived(session?.models?.scoped ?? []);
 	const allModels = $derived(session?.models?.all ?? []);
 	const thinkingLevels = $derived(session?.thinkingLevels ?? (session?.thinking ? [session.thinking] : []));
-	const modelName = (m: string) => m.slice(m.indexOf("/") + 1);
+	// Like the TUI's editor border, the send button takes the thinking level's color.
+	const sendStyle = $derived(session?.thinking ? `background-color: var(--thinking-${session.thinking}, var(--primary))` : undefined);
 
 	const activity = $derived(
 		!s ? "connecting"
@@ -81,17 +84,6 @@
 			</Trace.CollapsibleContent>
 		</Trace.Collapsible>
 	{/if}
-{/snippet}
-
-{#snippet modelItems(models: string[])}
-	<DropdownMenu.RadioGroup value={session?.model ?? ""} onValueChange={(v) => v && live.send("set_model", v)}>
-		{#each models as m (m)}
-			<DropdownMenu.RadioItem value={m} closeOnSelect>
-				<span class="truncate">{modelName(m)}</span>
-				<span class="ml-auto pr-2 text-xs text-muted-foreground">{m.slice(0, m.indexOf("/"))}</span>
-			</DropdownMenu.RadioItem>
-		{/each}
-	</DropdownMenu.RadioGroup>
 {/snippet}
 
 <div class="flex h-dvh flex-col">
@@ -193,32 +185,7 @@
 					/>
 					<InputGroup.Addon align="block-end" class="pt-1">
 						{#if session?.model || allModels.length}
-							<DropdownMenu.Root>
-								<DropdownMenu.Trigger>
-									{#snippet child({ props })}
-										<InputGroup.Button {...props} size="sm" variant="ghost" aria-label="Model">
-											{session?.model ? modelName(session.model) : "Model"}
-											<ChevronDownIcon />
-										</InputGroup.Button>
-									{/snippet}
-								</DropdownMenu.Trigger>
-								<DropdownMenu.Content align="start" side="top" class="max-h-96 w-72">
-									{#if scoped.length}
-										{@render modelItems(scoped)}
-										{#if allModels.length > scoped.length}
-											<DropdownMenu.Separator />
-											<DropdownMenu.Sub>
-												<DropdownMenu.SubTrigger>All models</DropdownMenu.SubTrigger>
-												<DropdownMenu.SubContent class="max-h-96 w-72">
-													{@render modelItems(allModels)}
-												</DropdownMenu.SubContent>
-											</DropdownMenu.Sub>
-										{/if}
-									{:else}
-										{@render modelItems(allModels)}
-									{/if}
-								</DropdownMenu.Content>
-							</DropdownMenu.Root>
+							<ModelPicker current={session?.model} {scoped} all={allModels} onSelect={(m) => live.send("set_model", m)} />
 						{/if}
 						{#if session?.thinking}
 							<DropdownMenu.Root>
@@ -248,11 +215,11 @@
 								</InputGroup.Button>
 							{/if}
 							{#if s.busy && !canSend}
-								<InputGroup.Button size="icon-sm" variant="default" onclick={() => live.send("abort")} aria-label="Stop">
+								<InputGroup.Button size="icon-sm" variant="default" style={sendStyle} onclick={() => live.send("abort")} aria-label="Stop">
 									<SquareIcon class="fill-current" />
 								</InputGroup.Button>
 							{:else}
-								<InputGroup.Button type="submit" size="icon-sm" variant="default" disabled={!canSend} aria-label="Send">
+								<InputGroup.Button type="submit" size="icon-sm" variant="default" style={sendStyle} disabled={!canSend} aria-label="Send">
 									<ArrowUpIcon />
 								</InputGroup.Button>
 							{/if}
@@ -261,5 +228,8 @@
 				</InputGroup.Root>
 			</form>
 		</div>
+	{/if}
+	{#if session?.usage}
+		<UsageBar usage={session.usage} class="mx-auto w-full max-w-3xl px-7 pb-3 {s?.control ? '-mt-4' : ''}" />
 	{/if}
 </div>

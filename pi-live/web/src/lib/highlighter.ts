@@ -9,31 +9,30 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 // Add the languages you need. Each one loads the first time it is used.
 const languages = {
 	bash: () => import("shiki/langs/shellscript.mjs"),
-	css: () => import("shiki/langs/css.mjs"),
 	diff: () => import("shiki/langs/diff.mjs"),
-	html: () => import("shiki/langs/html.mjs"),
-	javascript: () => import("shiki/langs/javascript.mjs"),
 	json: () => import("shiki/langs/json.mjs"),
-	jsx: () => import("shiki/langs/jsx.mjs"),
 	markdown: () => import("shiki/langs/markdown.mjs"),
 	python: () => import("shiki/langs/python.mjs"),
 	rust: () => import("shiki/langs/rust.mjs"),
-	sql: () => import("shiki/langs/sql.mjs"),
-	svelte: () => import("shiki/langs/svelte.mjs"),
-	tsx: () => import("shiki/langs/tsx.mjs"),
+	toml: () => import("shiki/langs/toml.mjs"),
 	typescript: () => import("shiki/langs/typescript.mjs"),
 	yaml: () => import("shiki/langs/yaml.mjs"),
 };
 
+// JavaScript and JSX are close enough to TypeScript that one grammar covers them.
 const aliases: Record<string, keyof typeof languages> = {
-	js: "javascript",
+	javascript: "typescript",
+	js: "typescript",
+	jsx: "typescript",
 	md: "markdown",
+	mjs: "typescript",
 	py: "python",
 	rs: "rust",
 	sh: "bash",
 	shell: "bash",
 	shellscript: "bash",
 	ts: "typescript",
+	tsx: "typescript",
 	yml: "yaml",
 	zsh: "bash",
 };

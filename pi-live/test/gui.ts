@@ -143,6 +143,7 @@ try {
 
 	const session = () => events.at(-1)?.data.session;
 	check(session()?.models?.all.includes("faux/echo-think") && session()?.thinking === "off", "session lists models and thinking level");
+	check(session()?.usage?.context.window > 0 && typeof session()?.usage?.output === "number", "session has usage stats");
 	check((await send({ t: "set_model", text: "faux/echo-think" })).ok, "model switch sent");
 	await until(() => session()?.model === "faux/echo-think" && session().thinkingLevels.length > 1, "model switch over SSE");
 	check(true, "model switched; thinking levels updated");

@@ -69,8 +69,9 @@ node --experimental-strip-types pi-live/watch-cli.ts pilive1:… --gui       wit
 This opens a chat view built with Svelte and shadcn-svelte's AI Elements, in the viewer's pi theme
 colors. Thinking and tool calls show as collapsible steps, and replies are rendered as markdown with
 syntax highlighting and KaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`). It updates live and has a prompt
-box with send, steer (Alt+Enter) and stop, plus model and thinking-level menus (the model menu shows the
-session's scoped models, with "All models" listing every model with credentials). Viewers without control
+box with send, steer (Alt+Enter) and stop, a searchable model picker (scoped models first, then every
+model with credentials) and a thinking-level menu. The send button takes the thinking level's color, like
+the TUI's editor border, and a bar below the box shows token, cost and context usage as in pi's footer. Viewers without control
 get a "Request control" button. Rendering happens on the viewer's side, so the host doesn't need to update
 for it. The model and thinking menus need a host running this version.
 
